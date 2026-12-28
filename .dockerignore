@@ -17,3 +17,6 @@ sample_images
 .DS_Store
 Thumbs.db
 .freebuff
+
+!sample_clips/
+!sample_clips/tray_watches_red.mp4

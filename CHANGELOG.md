@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Luqta live scanner
+
+- Select and track one dial in a live camera feed, imported clip or sample tray. Tap a suggestion or draw a box.
+- Review a dial and optional case back before a Gemini request. Keep detection and frame tracking on the device.
+- Add Arabic and English camera controls, SAR estimates and a report with the source of the price range.
+- Keep demonstration sales out of live estimates and leave profit blank when no asking price is supplied.
+- Move photo scans, tray tools and saved history to the Studio. Add moving-clip and simulated-camera tests.
+
 ### Added
 - Copy summary and Share buttons in the browser demo. The copied text ends with the demo link, so a shared result brings new people to the page ([#16](https://github.com/Abhaii11/watch-scanner-mvp/issues/16)).
 - Report a wrong result from the scan card. The link prefills a GitHub bug report with the scan mode, watch, verdict and currency ([#21](https://github.com/Abhaii11/watch-scanner-mvp/pull/21)).
