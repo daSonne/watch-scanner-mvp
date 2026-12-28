@@ -1,5 +1,6 @@
 const state = {
-  currency: "INR",
+  currency: "SAR",
+  currencySelected: false,
   scans: [],
   scanMode: "single", // "single" = one watch, "tray" = tray list (step 6)
 };
@@ -101,17 +102,50 @@ const historyCount = document.getElementById("historyCount");
 const exportHistoryBtn = document.getElementById("exportHistoryBtn");
 const tripSummary = document.getElementById("tripSummary");
 
+const visibleCondition = document.getElementById("visibleCondition");
+const authenticityNotice = document.getElementById("authenticityNotice");
+const historyNotice = document.getElementById("historyNotice");
+const clearCaseback = document.getElementById("clearCaseback");
+const shell = document.querySelector(".app-shell");
+const symbols = { USD: "$", INR: "₹", SAR: "SAR" };
+
 function formatMoney(value, currency) {
-  const symbol = currency === "USD" ? "$" : "₹";
-  const rounded = currency === "USD" ? Number(value).toFixed(2) : Math.round(Number(value)).toLocaleString("en-IN");
-  const absFormatted = currency === "USD" ? Math.abs(Number(value)).toFixed(2) : Math.abs(Math.round(Number(value))).toLocaleString("en-IN");
-  return value < 0 ? `-${symbol}${absFormatted}` : `${symbol}${rounded}`;
+  if (!Number.isFinite(value)) return "—";
+  const code = Object.hasOwn(symbols, currency) ? currency : "SAR";
+  return new Intl.NumberFormat(code === "INR" ? "en-IN" : "en-US", {
+    style: "currency", currency: code,
+    minimumFractionDigits: code === "INR" ? 0 : 2,
+    maximumFractionDigits: 2,
+  }).format(value);
+}
+
+function pricingLabel(scan) {
+  if (scan.is_mock || scan.pricing_basis === "demo") return "Demo";
+  if (scan.verdict === "RETAKE") return "No estimate";
+  if (scan.pricing_basis === "saved_sales" || (scan.comps?.length && !scan.is_mock)) return "Saved sales";
+  return "AI estimate";
+}
+
+function verdictText(scan) {
+  if (scan.asking_price == null && scan.verdict !== "RETAKE") return "NO PRICE";
+  return safeVerdict(scan.verdict).replace("_", " ");
+}
+
+function profitStyle(amount) {
+  return !Number.isFinite(amount) ? "profit-neutral" : amount >= 0 ? "profit-positive" : "profit-negative";
+}
+
+function showCard() {
+  resultCard.focus({ preventScroll: true });
+  resultCard.scrollIntoView({ block: "start" });
 }
 
 function wirePreview(inputEl, imgEl, placeholderEl) {
   inputEl.addEventListener("change", () => {
     const file = inputEl.files && inputEl.files[0];
+    if (inputEl === casebackInput) clearCaseback.classList.toggle("hidden", !file);
     if (!file) {
+      imgEl.removeAttribute("src");
       imgEl.classList.add("hidden");
       placeholderEl.classList.remove("hidden");
       return;
@@ -127,32 +161,56 @@ function wirePreview(inputEl, imgEl, placeholderEl) {
 }
 
 function setCurrency(nextCurrency) {
+  if (!Object.hasOwn(symbols, nextCurrency)) return;
   state.currency = nextCurrency;
-  currencyPrefix.textContent = nextCurrency === "USD" ? "$" : "₹";
-  askingPriceInput.placeholder = nextCurrency === "USD" ? "75" : "4500";
-  hudCurrencyPrefix.textContent = nextCurrency === "USD" ? "$" : "₹";
-  hudAskingPrice.placeholder = nextCurrency === "USD" ? "Ask (USD)" : "Ask (INR)";
+  currencyPrefix.textContent = symbols[nextCurrency];
   document.querySelectorAll(".seg-btn[data-currency]").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.currency === nextCurrency);
+    const selected = btn.dataset.currency === nextCurrency;
+    btn.classList.toggle("active", selected);
+    btn.setAttribute("aria-pressed", String(selected));
   });
 }
 
 document.querySelectorAll(".seg-btn[data-currency]").forEach((btn) => {
-  btn.addEventListener("click", () => setCurrency(btn.dataset.currency));
+  btn.addEventListener("click", () => {
+    state.currencySelected = true;
+    setCurrency(btn.dataset.currency);
+  });
 });
 
 function scanButtonLabel() {
-  return state.scanMode === "tray" ? "Scan Tray & List Watches" : "Scan Watch & Check Margin";
+  return state.scanMode === "tray" ? "Analyze tray" : "Analyze watch";
+}
+
+function chooseMode(mode) {
+  state.scanMode = mode === "tray" ? "tray" : "single";
+  const tray = state.scanMode === "tray";
+  document.querySelectorAll(".mode-btn").forEach((button) => {
+    const selected = button.dataset.mode === state.scanMode;
+    button.classList.toggle("active", selected);
+    button.setAttribute("aria-pressed", String(selected));
+  });
+  document.getElementById("dialLabel").textContent = tray ? "Whole tray" : "Watch dial";
+  document.getElementById("casebackDropzone").classList.toggle("hidden", tray);
+  clearCaseback.classList.toggle("hidden", tray || !casebackInput.files.length);
+  document.querySelector(".upload-row").classList.toggle("tray", tray);
+  document.getElementById("askLabel").textContent = tray ? "Total lot price (optional)" : "Asking price (optional)";
+  scanBtnText.textContent = scanButtonLabel();
 }
 
 document.querySelectorAll(".mode-btn").forEach((btn) => {
   btn.addEventListener("click", () => {
-    state.scanMode = btn.dataset.mode === "tray" ? "tray" : "single";
-    document.querySelectorAll(".mode-btn").forEach((b) => {
-      b.classList.toggle("active", b.dataset.mode === state.scanMode);
-    });
-    scanBtnText.textContent = scanButtonLabel();
+    if (state.scanMode === btn.dataset.mode) return;
+    askingPriceInput.value = "";
+    chooseMode(btn.dataset.mode);
+    trayCard.classList.add("hidden");
+    closeTrayPhoto();
   });
+});
+
+clearCaseback.addEventListener("click", () => {
+  casebackInput.value = "";
+  casebackInput.dispatchEvent(new Event("change"));
 });
 
 const copySummary = document.getElementById("copySummary");
@@ -169,6 +227,9 @@ document.getElementById("copySummaryBtn").addEventListener("click", async () => 
   // Use the displayed values, including the currency and any missing walk-away price.
   const summary = [
     watchTitle.textContent,
+    resultMockPill.textContent,
+    compsSource.textContent,
+    "Authenticity and running condition are unverified.",
     `Ask: ${dealAsk.textContent}`,
     `Resale (working): ${workingRangeText.textContent}`,
     `Est. net profit (working): ${netProfitWorking.textContent}`,
@@ -190,6 +251,7 @@ document.getElementById("copySummaryBtn").addEventListener("click", async () => 
 
 function renderResult(scan) {
   resultCard.classList.remove("hidden");
+  resultCard.dataset.scanId = scan.scan_id || "";
   reportWrongResult.classList.toggle("hidden", Boolean(scan.photo_retake));
   if (!scan.photo_retake) {
     const watch = [scan.brand, scan.model].filter(Boolean).join(" ");
@@ -208,20 +270,24 @@ function renderResult(scan) {
   }
   // Keep the last shown result so it still opens without a network call.
   // A local photo-check retake is not a scan result, so do not cache it.
-  if (!scan.photo_retake) writeStore(LAST_SCAN_KEY, scan);
+  if (!scan.photo_retake && !scan.scan_id?.startsWith("tray-")) writeStore(LAST_SCAN_KEY, scan);
   if (scan.photo_retake) {
     resultMockPill.classList.add("hidden");
   } else if (scan.is_mock) {
-    resultMockPill.textContent = "MOCK MODE";
+    resultMockPill.textContent = "Demo · sample result";
     resultMockPill.className = "pill pill-mock";
     resultMockPill.classList.remove("hidden");
   } else {
     const modelLabel = scan.model_used ? ` • ${scan.model_used}` : "";
-    resultMockPill.textContent = `LIVE AI ESTIMATE${modelLabel}`;
+    resultMockPill.textContent = `${pricingLabel(scan)}${modelLabel}`;
     resultMockPill.className = "pill pill-live";
     resultMockPill.classList.remove("hidden");
   }
-  confidencePill.textContent = `${scan.confidence.toUpperCase()} CONFIDENCE`;
+  confidencePill.textContent = `${scan.confidence.toUpperCase()} ID CONFIDENCE`;
+  confidencePill.classList.toggle("hidden", Boolean(scan.photo_retake));
+  visibleCondition.classList.toggle("hidden", !scan.visible_condition);
+  visibleCondition.textContent = scan.visible_condition || "";
+  authenticityNotice.classList.toggle("hidden", Boolean(scan.photo_retake));
 
   watchTitle.textContent = `${scan.brand} — ${scan.model}`;
   watchEra.textContent = scan.era;
@@ -232,7 +298,7 @@ function renderResult(scan) {
     movementHint.classList.add("hidden");
   }
 
-  verdictBadge.textContent = scan.verdict.replace("_", " ");
+  verdictBadge.textContent = verdictText(scan);
   verdictBadge.className = `verdict-badge verdict-${scan.verdict}`;
 
   workingRangeText.textContent = `${formatMoney(scan.resale_working_min, scan.currency)} – ${formatMoney(scan.resale_working_max, scan.currency)}`;
@@ -240,9 +306,17 @@ function renderResult(scan) {
 
   const maxRange = Math.max(scan.resale_working_max, 1);
   workingBar.style.width = `${Math.min(100, (scan.resale_working_max / maxRange) * 100)}%`;
-  partsBar.style.width = `${Math.max(12, Math.min(100, (scan.resale_parts_max / maxRange) * 100))}%`;
+  partsBar.style.width = `${Math.min(100, (scan.resale_parts_max / maxRange) * 100)}%`;
+  if (!scan.resale_parts_max) partsRangeText.textContent = "Unavailable";
 
-  compsSource.textContent = scan.comps_source;
+  const basis = scan.is_mock
+    ? "Demo prices are illustrative. They do not value the uploaded watch."
+    : pricingLabel(scan) === "Saved sales"
+      ? scan.comps_source + " Parts values are AI estimates."
+      : scan.verdict === "RETAKE" ? "" : "AI price estimate. No matching completed sales were used.";
+  const exchange = scan.currency !== "USD" && scan.usd_to_currency && scan.verdict !== "RETAKE"
+    ? ` Conversion uses ${scan.usd_to_currency} ${scan.currency} per USD.` : "";
+  compsSource.textContent = basis + exchange;
   const hasValidQuery =
     scan.is_single_watch !== false &&
     Boolean(scan.ebay_query && scan.ebay_query.trim()) &&
@@ -256,7 +330,7 @@ function renderResult(scan) {
     ebayLink.classList.add("hidden");
   }
 
-  const isRetake = scan.verdict === "RETAKE" || scan.estimated_net_profit_working === null;
+  const isRetake = scan.verdict === "RETAKE";
   // Ignore pending clipboard feedback from the previous scan.
   copyRequest++;
   clearTimeout(copyTimer);
@@ -265,13 +339,13 @@ function renderResult(scan) {
   if (isRetake) {
     // Step 9: a clear title instead of "Unknown — Unknown". The AI note still shows below.
     // A local photo-check retake says why the photo was not sent.
-    const naText = scan.photo_retake ? "N/A — retake photo" : "N/A — upload one watch";
+    const naText = "Unavailable";
     watchTitle.textContent = scan.photo_retake
-      ? "Retake: photo needs a better shot"
-      : "Retake: one watch only";
+      ? "Please retake the photo"
+      : "A clearer view is needed";
     watchEra.textContent = scan.photo_retake
       ? "This photo was not clear enough, so no scan was sent."
-      : "This photo did not show one clear watch dial.";
+      : "Try a closer photo of one watch, with all markings in focus.";
     movementHint.classList.add("hidden");
     // A RETAKE has no resale estimate (ranges are 0), so do not show "₹0 – ₹0".
     workingRangeText.textContent = naText;
@@ -288,8 +362,8 @@ function renderResult(scan) {
     breakdownStrip.classList.add("hidden");
     dealHeadline.classList.add("hidden");
   } else {
-    // Reel-style deal headline: seller ask -> AI working resale.
-    dealAsk.textContent = formatMoney(scan.asking_price, scan.currency);
+    // An omitted price still allows a model match and resale estimate.
+    dealAsk.textContent = scan.asking_price == null ? "Not entered" : formatMoney(scan.asking_price, scan.currency);
     dealResale.textContent = `${formatMoney(scan.resale_working_min, scan.currency)} – ${formatMoney(scan.resale_working_max, scan.currency)}`;
     dealHeadline.classList.remove("hidden");
 
@@ -305,14 +379,18 @@ function renderResult(scan) {
     walkAwaySub.textContent = `Highest offer that keeps a ${marginPct}% target margin (from low working resale)`;
 
     netProfitWorking.textContent = formatMoney(scan.estimated_net_profit_working, scan.currency);
-    netProfitWorking.className = `profit-value ${scan.estimated_net_profit_working >= 0 ? "profit-positive" : "profit-negative"}`;
+    netProfitWorking.className = `profit-value ${profitStyle(scan.estimated_net_profit_working)}`;
 
     netProfitParts.textContent = formatMoney(scan.estimated_net_profit_parts, scan.currency);
-    netProfitParts.className = `profit-value ${scan.estimated_net_profit_parts >= 0 ? "profit-positive" : "profit-negative"}`;
+    netProfitParts.className = `profit-value ${profitStyle(scan.estimated_net_profit_parts)}`;
 
+    netProfitWorking.nextElementSibling.textContent = scan.asking_price == null
+      ? "Enter a price when scanning to estimate profit." : "Low working estimate less ask, fees and repair buffer";
+    netProfitParts.nextElementSibling.textContent = scan.asking_price == null
+      ? "No purchase price entered" : scan.estimated_net_profit_parts == null ? "No parts estimate available" : "Low parts estimate less ask and fees";
     const fixedLabel =
       scan.fixed_order_fee_usd && scan.fixed_order_fee_usd > 0
-        ? ` + $${Number(scan.fixed_order_fee_usd).toFixed(2)}`
+        ? ` + ${formatMoney(scan.fixed_order_fee_usd, "USD")} USD`
         : "";
     breakdownStrip.textContent =
       `Ask: ${formatMoney(scan.asking_price, scan.currency)} • ` +
@@ -330,9 +408,10 @@ function renderResult(scan) {
     uncertaintyNote.classList.add("hidden");
   }
 
-  // Step 2: list the real sold comps used for the working range, with date and source.
+  // Sample rows and saved sales use visibly different headings.
   const comps = Array.isArray(scan.comps) ? scan.comps : [];
   if (!isRetake && comps.length) {
+    document.getElementById("salesTitle").textContent = scan.is_mock ? "Illustrative sales · Demo" : "Saved sales";
     compsList.innerHTML = "";
     comps.forEach((comp) => {
       const li = document.createElement("li");
@@ -395,9 +474,9 @@ function dealCompare(scan) {
   if (typeof scan.sold_price !== "number" || scan.verdict === "RETAKE" || scan.resale_working_max <= 0) {
     return "";
   }
-  if (scan.sold_price < scan.resale_working_min) return "Sold below the AI range";
-  if (scan.sold_price > scan.resale_working_max) return "Sold above the AI range";
-  return "Sold inside the AI range";
+  if (scan.sold_price < scan.resale_working_min) return "Sold below the estimate";
+  if (scan.sold_price > scan.resale_working_max) return "Sold above the estimate";
+  return "Sold inside the estimate";
 }
 
 // Step 7: small trip summary from the saved deal prices.
@@ -409,9 +488,18 @@ function renderTripSummary() {
     tripSummary.classList.add("hidden");
     return;
   }
-  const currency = dealt[0].currency;
+  tripSummary.replaceChildren();
+  for (const currency of new Set(dealt.map((scan) => scan.currency))) {
+    const line = document.createElement("div");
+    line.textContent = summarizeDeals(dealt, currency);
+    tripSummary.appendChild(line);
+  }
+  tripSummary.classList.remove("hidden");
+}
+
+function summarizeDeals(dealt, currency) {
   let boughtN = 0, boughtTotal = 0, soldN = 0, soldTotal = 0, profit = 0;
-  let inner = 0, inside = 0, below = 0, above = 0;
+  let inner = 0, inside = 0, below = 0, above = 0, matched = 0;
   dealt.filter((s) => s.currency === currency).forEach((s) => {
     if (typeof s.bought_price === "number") {
       boughtN += 1;
@@ -420,7 +508,7 @@ function renderTripSummary() {
     if (typeof s.sold_price === "number") {
       soldN += 1;
       soldTotal += s.sold_price;
-      if (typeof s.bought_price === "number") profit += s.sold_price - s.bought_price;
+      if (typeof s.bought_price === "number") { profit += s.sold_price - s.bought_price; matched += 1; }
       if (s.verdict !== "RETAKE" && s.resale_working_max > 0) {
         inner += 1;
         if (s.sold_price < s.resale_working_min) below += 1;
@@ -430,11 +518,11 @@ function renderTripSummary() {
     }
   });
   let text =
-    `Trip results: ${boughtN} bought (${formatMoney(boughtTotal, currency)}) • ` +
-    `${soldN} sold (${formatMoney(soldTotal, currency)}) • Real profit ${formatMoney(profit, currency)}`;
-  if (inner) text += ` • vs AI range: ${inside} inside, ${below} below, ${above} above`;
-  tripSummary.textContent = text;
-  tripSummary.classList.remove("hidden");
+    `${boughtN} bought (${formatMoney(boughtTotal, currency)}) • ` +
+    `${soldN} sold (${formatMoney(soldTotal, currency)})`;
+  if (matched) text += ` • Gross difference before costs (${matched}) ${formatMoney(profit, currency)}`;
+  if (inner) text += ` • vs estimate: ${inside} inside, ${below} below, ${above} above`;
+  return text;
 }
 
 function csvCell(value) {
@@ -446,17 +534,17 @@ function csvCell(value) {
 
 function exportHistory() {
   if (!state.scans.length) return;
-  const rows = [["date", "watch", "verdict", "currency", "asking price", "bought price", "sold price"]];
+  const rows = [["date", "watch", "verdict", "currency", "asking price", "bought price", "sold price", "pricing basis", "visible condition"]];
   for (const scan of state.scans) {
     const watch = [scan.brand, scan.model].filter(Boolean).join(" ");
     rows.push([scan.created_at, watch, scan.verdict, scan.currency,
-      scan.asking_price, scan.bought_price, scan.sold_price]);
+      scan.asking_price, scan.bought_price, scan.sold_price, pricingLabel(scan), scan.visible_condition]);
   }
   const csv = rows.map((row) => row.map(csvCell).join(",")).join("\r\n") + "\r\n";
   const url = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
   const download = document.createElement("a");
   download.href = url;
-  download.download = "watch-scanner-history.csv";
+  download.download = "luqta-history.csv";
   document.body.appendChild(download);
   download.click();
   download.remove();
@@ -485,11 +573,13 @@ function renderHistory() {
     const soldVal = typeof scan.sold_price === "number" ? scan.sold_price : "";
     card.innerHTML = `
       ${thumb}
+      <small class="source-label">${escapeHtml(pricingLabel(scan))} · ${escapeHtml(scan.currency)} · ${escapeHtml(new Date(scan.created_at).toLocaleString())}</small>
       <div class="history-item-top">
         <strong>${escapeHtml(scan.brand)}</strong>
-        <span class="verdict-badge verdict-${verdict}" style="padding:3px 8px;font-size:0.72rem;">${escapeHtml(verdict.replace("_", " "))}</span>
+        <span class="verdict-badge verdict-${verdict}" style="padding:3px 8px;font-size:0.72rem;">${escapeHtml(verdictText(scan))}</span>
       </div>
       <div style="font-size:0.82rem;color:var(--muted);">${escapeHtml(scan.model)} • Ask ${escapeHtml(formatMoney(scan.asking_price, scan.currency))}</div>
+      <small class="history-observation">${escapeHtml(scan.visible_condition || "")}</small>
       <div class="history-deal">
         <input type="number" min="0" step="any" inputmode="decimal" data-bought placeholder="Bought" value="${escapeHtml(boughtVal)}" aria-label="Bought price" />
         <input type="number" min="0" step="any" inputmode="decimal" data-sold placeholder="Sold" value="${escapeHtml(soldVal)}" aria-label="Sold price" />
@@ -502,8 +592,8 @@ function renderHistory() {
       </div>
     `;
     card.querySelector("[data-load]").addEventListener("click", () => {
-      renderResult(scan);
       closeDrawer();
+      openSavedScan(scan);
     });
     card.querySelector("[data-save]").addEventListener("click", async () => {
       const boughtRaw = card.querySelector("[data-bought]").value.trim();
@@ -519,13 +609,14 @@ function renderHistory() {
           body: JSON.stringify(body),
         });
         if (!res.ok) {
-          showFormNotice(scanErrorMessage(res.status, "Could not save the deal prices."));
+          setHistoryNotice("Check both prices and try again.");
           return;
         }
       } catch {
-        showFormNotice("No signal. Deal prices were not saved. Try again when you have signal.");
+        setHistoryNotice("You are offline. Prices were not saved.");
         return;
       }
+      setHistoryNotice("Prices saved.");
       await loadHistory();
     });
     card.querySelector("[data-delete]").addEventListener("click", async () => {
@@ -533,8 +624,16 @@ function renderHistory() {
         const res = await apiFetch(`/api/scans/${scan.scan_id}`, { method: "DELETE" });
         if (!res.ok && res.status !== 404) return;
       } catch {
-        // Offline: history is read-only until the connection returns.
+        setHistoryNotice("You are offline. The saved scan is still in your history.");
         return;
+      }
+      if (resultCard.dataset.scanId === scan.scan_id) {
+        resultCard.classList.add("hidden");
+        resultCard.dataset.scanId = "";
+        writeStore(LAST_SCAN_KEY, null);
+      }
+      if (location.hash === "#scan=" + encodeURIComponent(scan.scan_id)) {
+        history.replaceState(null, "", "#history");
       }
       await loadHistory();
     });
@@ -557,22 +656,16 @@ async function loadHistory() {
 }
 
 function applyHealth(data) {
-  if (data.scan_mode === "mock") {
-    modePill.textContent = "MOCK MODE";
-    modePill.className = "pill pill-mock";
-    modePill.classList.remove("hidden");
-  } else if (data.scan_mode === "vision_api") {
-    modePill.textContent = `LIVE AI • ${data.gemini_model || "gemini"}`;
-    modePill.className = "pill pill-live";
-    modePill.classList.remove("hidden");
-  }
-  if (data.default_currency === "USD" || data.default_currency === "INR") {
-    setCurrency(data.default_currency);
-  }
-  // Step 8: show the passcode bar only when the server needs one and none is saved.
-  if (data.passcode_required && !getPasscode()) {
-    showPasscodeBar(true);
-  }
+  const demo = data.scan_mode === "mock";
+  const ready = data.scan_mode === "vision_api" && data.gemini_configured !== false;
+  modePill.textContent = demo ? "Demo" : ready ? "Gemini" : "Setup";
+  modePill.className = ready ? "pill pill-live" : "pill pill-mock";
+  document.getElementById("modeDescription").textContent = demo
+    ? "Demo uses sample results for every photo."
+    : ready ? "Selected photos are sent to Gemini for analysis."
+    : "Set up Gemini on the server to analyze photos.";
+  if (!state.currencySelected) setCurrency(data.default_currency);
+  if (data.passcode_required && !getPasscode()) showPasscodeBar(true);
 }
 
 async function loadHealth() {
@@ -589,16 +682,65 @@ async function loadHealth() {
   }
 }
 
+function setHistoryNotice(message) {
+  historyNotice.textContent = message;
+  historyNotice.classList.toggle("hidden", !message);
+}
+
 function openDrawer() {
+  if (!passcodeBar.classList.contains("hidden")) {
+    passcodeInput.focus();
+    return;
+  }
+  setHistoryNotice("");
+  historyDrawer.inert = false;
+  shell.inert = true;
   historyDrawer.classList.add("open");
+  document.body.classList.add("drawer-open");
   drawerBackdrop.classList.remove("hidden");
+  closeHistoryBtn.focus();
 }
 
 function closeDrawer() {
+  if (location.hash === "#history") history.replaceState(null, "", location.pathname + location.search);
+  const opened = historyDrawer.classList.contains("open");
   historyDrawer.classList.remove("open");
+  historyDrawer.inert = true;
+  shell.inert = false;
+  document.body.classList.remove("drawer-open");
   drawerBackdrop.classList.add("hidden");
+  if (opened) openHistoryBtn.focus({ preventScroll: true });
 }
 
+function openSavedScan(scan) {
+  if (!scan) return;
+  history.replaceState(null, "", "#scan=" + encodeURIComponent(scan.scan_id));
+  showFormNotice("");
+  renderResult(scan);
+  showCard();
+}
+
+function showLinkedView() {
+  if (location.hash === "#history") {
+    openDrawer();
+    return;
+  }
+  closeDrawer();
+  const id = new URLSearchParams(location.hash.slice(1)).get("scan");
+  if (!id || !passcodeBar.classList.contains("hidden")) return;
+  const scan = state.scans.find((record) => record.scan_id === id);
+  if (scan) {
+    openSavedScan(scan);
+  } else {
+    resultCard.classList.add("hidden");
+    showFormNotice("This scan could not be found. Open History to view the available scans.");
+  }
+}
+
+window.addEventListener("hashchange", showLinkedView);
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && historyDrawer.classList.contains("open")) closeDrawer();
+});
 openHistoryBtn.addEventListener("click", openDrawer);
 closeHistoryBtn.addEventListener("click", closeDrawer);
 exportHistoryBtn.addEventListener("click", exportHistory);
@@ -619,7 +761,13 @@ scanForm.addEventListener("submit", async (e) => {
   const casebackFile =
     casebackInput.files && casebackInput.files[0] ? casebackInput.files[0] : null;
 
-  scanBtn.disabled = true;
+  const askingPrice = askingPriceInput.value === "" ? null : Number(askingPriceInput.value);
+  const currency = state.currency;
+  resultCard.classList.add("hidden");
+  trayCard.classList.add("hidden");
+  closeTrayPhoto();
+  history.replaceState(null, "", location.pathname + location.search);
+  scanForm.querySelectorAll("input, button").forEach((field) => { field.disabled = true; });
   scanSpinner.classList.remove("hidden");
   const runningLabel = state.scanMode === "tray" ? "Analyzing tray..." : "Analyzing watch...";
   scanBtnText.textContent = `${runningLabel} 0s`;
@@ -631,7 +779,7 @@ scanForm.addEventListener("submit", async (e) => {
   }, 500);
   try {
     if (state.scanMode === "tray") {
-      const trayAsk = Number(askingPriceInput.value || 0);
+      const trayAsk = askingPrice;
       const trayName = dialFile.name || "tray.jpg";
       // Track A: find watch boxes first. If the server has no CV packages (503),
       // fall back to the older text tray list (step 6).
@@ -639,18 +787,19 @@ scanForm.addEventListener("submit", async (e) => {
         imageBlob: dialFile,
         fileName: trayName,
         askingPrice: trayAsk,
-        currency: state.currency,
+        currency,
       });
       if (detected.fallback) {
         const items = await runTrayScan({
           imageBlob: dialFile,
           fileName: trayName,
-          askingPrice: askingPriceInput.value,
-          currency: state.currency,
+          askingPrice,
+          currency,
         });
-        renderTray(items, trayAsk, state.currency);
+        renderTray(items, trayAsk, currency);
+        trayCard.scrollIntoView({ block: "start" });
       } else {
-        renderTrayPhoto(dialFile, trayName, trayAsk, state.currency, detected.data);
+        renderTrayPhoto(dialFile, trayName, trayAsk, currency, detected.data);
       }
     } else {
       const outcome = await runScan({
@@ -658,8 +807,8 @@ scanForm.addEventListener("submit", async (e) => {
         fileName: dialFile.name || "dial.jpg",
         casebackBlob: casebackFile,
         casebackName: casebackFile ? casebackFile.name : "caseback.jpg",
-        askingPrice: askingPriceInput.value,
-        currency: state.currency,
+        askingPrice,
+        currency,
       });
       if (outcome.queued) {
         showFormNotice("No signal. Scan saved on this phone. It will send when you are back online.");
@@ -668,7 +817,7 @@ scanForm.addEventListener("submit", async (e) => {
         renderResult(outcome.retake);
         resultCard.scrollIntoView({ behavior: "smooth", block: "start" });
       } else {
-        renderResult(outcome.data);
+        openSavedScan(outcome.data);
         await loadHistory();
       }
     }
@@ -677,300 +826,9 @@ scanForm.addEventListener("submit", async (e) => {
     formError.classList.remove("hidden");
   } finally {
     clearInterval(formTimer);
-    scanBtn.disabled = false;
+    scanForm.querySelectorAll("input, button").forEach((field) => { field.disabled = false; });
     scanSpinner.classList.add("hidden");
     scanBtnText.textContent = scanButtonLabel();
-  }
-});
-
-/* ===== Phase 4: Live Camera HUD ===== */
-const openCameraBtn = document.getElementById("openCameraBtn");
-const cameraHud = document.getElementById("cameraHud");
-const hudVideo = document.getElementById("hudVideo");
-const hudSnapshot = document.getElementById("hudSnapshot");
-const hudStatus = document.getElementById("hudStatus");
-const closeHudBtn = document.getElementById("closeHudBtn");
-const hudReticle = document.getElementById("hudReticle");
-const hudHint = document.getElementById("hudHint");
-const hudError = document.getElementById("hudError");
-const hudControls = document.getElementById("hudControls");
-const hudAskingPrice = document.getElementById("hudAskingPrice");
-const hudCurrencyPrefix = document.getElementById("hudCurrencyPrefix");
-const hudShutter = document.getElementById("hudShutter");
-const hudResult = document.getElementById("hudResult");
-const hudTitle = document.getElementById("hudTitle");
-const hudConfidence = document.getElementById("hudConfidence");
-const hudVerdict = document.getElementById("hudVerdict");
-const hudWorkingRange = document.getElementById("hudWorkingRange");
-const hudNetProfit = document.getElementById("hudNetProfit");
-const hudWalkAway = document.getElementById("hudWalkAway");
-const hudNote = document.getElementById("hudNote");
-const hudRescanBtn = document.getElementById("hudRescanBtn");
-const hudFullCardBtn = document.getElementById("hudFullCardBtn");
-const hudOverlay = document.getElementById("hudOverlay");
-const hudOverlayName = document.getElementById("hudOverlayName");
-const hudOverlayEra = document.getElementById("hudOverlayEra");
-const hudOverlayValue = document.getElementById("hudOverlayValue");
-const hudOverlayAsk = document.getElementById("hudOverlayAsk");
-const hudOverlayGain = document.getElementById("hudOverlayGain");
-
-let hudStream = null;
-let hudBusy = false;
-let hudLastScan = null;
-
-function setHudError(message) {
-  if (!message) {
-    hudError.textContent = "";
-    hudError.classList.add("hidden");
-    return;
-  }
-  hudError.textContent = message;
-  hudError.classList.remove("hidden");
-}
-
-function setHudStatus(text, busy) {
-  hudStatus.textContent = text;
-  cameraHud.classList.toggle("busy", Boolean(busy));
-}
-
-async function startHudCamera() {
-  // Browser camera APIs need HTTPS or localhost.
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    setHudError(
-      "Live camera needs HTTPS (or localhost). Open the app on localhost, or serve it over HTTPS to use a phone camera."
-    );
-    return;
-  }
-  try {
-    hudStream = await navigator.mediaDevices.getUserMedia({
-      audio: false,
-      video: {
-        facingMode: { ideal: "environment" },
-        width: { ideal: 1920 },
-        height: { ideal: 1080 },
-      },
-    });
-    hudVideo.srcObject = hudStream;
-    await hudVideo.play();
-  } catch (err) {
-    if (err && (err.name === "NotAllowedError" || err.name === "SecurityError")) {
-      setHudError("Camera permission was blocked. Allow camera access in the browser, then reopen Live Scan.");
-    } else if (err && err.name === "NotFoundError") {
-      setHudError("No camera was found on this device. Use the photo upload form instead.");
-    } else {
-      setHudError("Could not start the camera. Close other camera apps and try again.");
-    }
-  }
-}
-
-function stopHudCamera() {
-  if (hudStream) {
-    hudStream.getTracks().forEach((track) => track.stop());
-    hudStream = null;
-  }
-  hudVideo.srcObject = null;
-}
-
-function hideHudOverlay() {
-  // Clear the reel-style tags and the locked box color.
-  hudOverlay.classList.add("hidden");
-  hudReticle.classList.remove("locked", "locked-BUY", "locked-CHECK_FIRST", "locked-PASS");
-}
-
-function resetHudResult() {
-  hideHudOverlay();
-  hudResult.classList.add("hidden");
-  hudControls.classList.remove("hidden");
-  hudHint.classList.remove("hidden");
-  hudSnapshot.classList.add("hidden");
-  hudSnapshot.removeAttribute("src");
-  setHudError("");
-}
-
-function openHud() {
-  cameraHud.classList.remove("hidden");
-  hudAskingPrice.value = askingPriceInput.value;
-  hudLastScan = null;
-  resetHudResult();
-  setHudStatus("LIVE CAMERA", false);
-  startHudCamera();
-}
-
-function closeHud() {
-  stopHudCamera();
-  cameraHud.classList.add("hidden");
-}
-
-function captureHudFrame() {
-  // Grab the current video frame as a JPEG blob (max side 1024px).
-  // A smaller, lower-quality image uploads faster and speeds up the scan.
-  const vw = hudVideo.videoWidth || 1280;
-  const vh = hudVideo.videoHeight || 720;
-  const scale = Math.min(1, 1024 / Math.max(vw, vh));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(vw * scale);
-  canvas.height = Math.round(vh * scale);
-  canvas.getContext("2d").drawImage(hudVideo, 0, 0, canvas.width, canvas.height);
-  const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
-  return new Promise((resolve) => {
-    canvas.toBlob((blob) => resolve({ blob, dataUrl }), "image/jpeg", 0.82);
-  });
-}
-
-function renderHudResult(scan) {
-  hudControls.classList.add("hidden");
-  hudHint.classList.add("hidden");
-  setHudError("");
-  hudResult.classList.remove("hidden");
-
-  hudTitle.textContent = `${scan.brand} — ${scan.model}`;
-  hudConfidence.textContent = `${scan.confidence.toUpperCase()} CONFIDENCE${scan.is_mock ? " • MOCK" : ""}`;
-  hudVerdict.textContent = scan.verdict.replace("_", " ");
-  hudVerdict.className = `verdict-badge verdict-${scan.verdict}`;
-
-  const isRetake = scan.verdict === "RETAKE" || scan.estimated_net_profit_working === null;
-  if (isRetake) {
-    // Step 9: clear title instead of "Unknown — Unknown"; the AI note stays below.
-    hudTitle.textContent = scan.photo_retake
-      ? "Retake: photo needs a better shot"
-      : "Retake: one watch only";
-    hudConfidence.textContent = scan.photo_retake
-      ? "NO SCAN SENT — PHOTO CHECK"
-      : "POINT AT ONE WATCH DIAL";
-    // A RETAKE has no resale estimate (ranges are 0), so do not show "₹0 – ₹0".
-    hudWorkingRange.textContent = "N/A — retake";
-    hudWorkingRange.className = "profit-neutral";
-    hudNetProfit.textContent = "N/A — retake";
-    hudNetProfit.className = "profit-neutral";
-    hudWalkAway.textContent = "N/A — retake";
-    hudWalkAway.className = "profit-neutral";
-    hideHudOverlay();
-  } else {
-    // Reel-style market scan overlay: lock the box and tag the watch value.
-    hudOverlayName.textContent = `${scan.brand} — ${scan.model}`;
-    hudOverlayEra.textContent = scan.era;
-    hudOverlayValue.textContent = `${formatMoney(scan.resale_working_min, scan.currency)} – ${formatMoney(scan.resale_working_max, scan.currency)}`;
-    hudOverlayAsk.textContent = formatMoney(scan.asking_price, scan.currency);
-    const gain = scan.estimated_net_profit_working;
-    hudOverlayGain.textContent = `${gain >= 0 ? "+" : ""}${formatMoney(gain, scan.currency)}`;
-    hudOverlayGain.className = gain >= 0 ? "profit-positive" : "profit-negative";
-    hudReticle.classList.add("locked", `locked-${scan.verdict}`);
-    hudOverlay.classList.remove("hidden");
-
-    hudWorkingRange.textContent = `${formatMoney(scan.resale_working_min, scan.currency)} – ${formatMoney(scan.resale_working_max, scan.currency)}`;
-    hudWorkingRange.className = "";
-    hudNetProfit.textContent = formatMoney(scan.estimated_net_profit_working, scan.currency);
-    hudNetProfit.className = scan.estimated_net_profit_working >= 0 ? "profit-positive" : "profit-negative";
-    if (typeof scan.walk_away_price === "number") {
-      hudWalkAway.textContent = formatMoney(scan.walk_away_price, scan.currency);
-      hudWalkAway.className = "";
-    } else {
-      hudWalkAway.textContent = "—";
-      hudWalkAway.className = "profit-neutral";
-    }
-  }
-
-  if (scan.uncertainty_note) {
-    hudNote.textContent = `Note: ${scan.uncertainty_note}`;
-    hudNote.classList.remove("hidden");
-  } else {
-    hudNote.classList.add("hidden");
-  }
-}
-
-async function scanHud() {
-  if (hudBusy) return;
-  setHudError("");
-
-  const rawAsk = hudAskingPrice.value.trim();
-  const ask = Number(rawAsk);
-  if (rawAsk === "" || Number.isNaN(ask) || ask < 0) {
-    setHudError("Enter the seller's asking price first.");
-    hudAskingPrice.focus();
-    return;
-  }
-  if (!hudStream || hudVideo.readyState < 2) {
-    setHudError("Camera is not ready yet. Wait a moment and try again, or use photo upload.");
-    return;
-  }
-
-  hudBusy = true;
-  hudShutter.disabled = true;
-  hudReticle.classList.add("scanning");
-  hudHint.classList.add("hidden");
-  setHudStatus("ANALYZING… 0s", true);
-  // Show elapsed seconds so the user knows the scan is still running.
-  const startedAt = Date.now();
-  const hudTimer = setInterval(() => {
-    const secs = Math.round((Date.now() - startedAt) / 1000);
-    setHudStatus(`ANALYZING… ${secs}s`, true);
-  }, 500);
-
-  try {
-    const { blob, dataUrl } = await captureHudFrame();
-    hudSnapshot.src = dataUrl;
-    hudSnapshot.classList.remove("hidden");
-
-    const outcome = await runScan({
-      imageBlob: blob,
-      fileName: "live_frame.jpg",
-      askingPrice: String(ask),
-      currency: state.currency,
-    });
-    if (outcome.queued) {
-      // No signal: the frame is saved on the phone and sends later.
-      hideHudOverlay();
-      hudSnapshot.classList.add("hidden");
-      hudSnapshot.removeAttribute("src");
-      hudHint.classList.remove("hidden");
-      setHudError("No signal. Scan saved on this phone and will send when you are back online.");
-      return;
-    }
-    if (outcome.retake) {
-      // Photo check failed: show the retake sheet in the HUD, no AI call.
-      hudLastScan = outcome.retake;
-      renderHudResult(outcome.retake);
-      return;
-    }
-    hudLastScan = outcome.data;
-    renderHudResult(outcome.data);
-    await loadHistory();
-  } catch (err) {
-    // Return to the live video so the user can re-aim after a failed scan.
-    hideHudOverlay();
-    hudSnapshot.classList.add("hidden");
-    hudSnapshot.removeAttribute("src");
-    hudHint.classList.remove("hidden");
-    setHudError(err.message || "Unexpected error during scan.");
-  } finally {
-    clearInterval(hudTimer);
-    hudBusy = false;
-    hudShutter.disabled = false;
-    hudReticle.classList.remove("scanning");
-    setHudStatus("LIVE CAMERA", false);
-  }
-}
-
-openCameraBtn.addEventListener("click", openHud);
-closeHudBtn.addEventListener("click", closeHud);
-hudShutter.addEventListener("click", scanHud);
-hudRescanBtn.addEventListener("click", () => {
-  resetHudResult();
-  hudVideo.play().catch(() => {});
-});
-hudFullCardBtn.addEventListener("click", () => {
-  if (hudLastScan) {
-    renderResult(hudLastScan);
-  }
-  closeHud();
-  resultCard.scrollIntoView({ behavior: "smooth", block: "start" });
-});
-hudAskingPrice.addEventListener("input", () => {
-  askingPriceInput.value = hudAskingPrice.value;
-});
-document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && !cameraHud.classList.contains("hidden")) {
-    closeHud();
   }
 });
 
@@ -1085,7 +943,7 @@ function scanFormData(blob, fileName, askingPrice, currency, casebackBlob, caseb
   const formData = new FormData();
   formData.append("dial_photo", blob, fileName || "photo.jpg");
   if (casebackBlob) formData.append("caseback_photo", casebackBlob, casebackName || "caseback.jpg");
-  formData.append("asking_price", String(askingPrice));
+  if (askingPrice != null && askingPrice !== "") formData.append("asking_price", String(askingPrice));
   formData.append("currency", currency);
   return formData;
 }
@@ -1112,7 +970,7 @@ async function checkPhotoQuality(blob, fileName) {
 
 function photoRetakeResult(askingPrice, currency, issues) {
   // Local RETAKE result for a photo that failed the quality check. It has the
-  // same shape as a scan result so the card and HUD can show it. It is not
+  // same shape as a scan result so the card can show it. It is not
   // saved to history and makes no AI call.
   const messages = issues.map((issue) => issue.message).filter(Boolean);
   return {
@@ -1126,8 +984,8 @@ function photoRetakeResult(askingPrice, currency, issues) {
     resale_working_max: 0,
     resale_parts_min: 0,
     resale_parts_max: 0,
-    currency: currency === "USD" ? "USD" : "INR",
-    asking_price: Number(askingPrice) || 0,
+    currency,
+    asking_price: askingPrice,
     marketplace_fee_pct: 0,
     fixed_order_fee_usd: 0,
     marketplace_fee_amount: 0,
@@ -1165,10 +1023,9 @@ async function runTrayScan({ imageBlob, fileName, askingPrice, currency }) {
 function renderTray(items, lotAsk, currency) {
   trayCard.classList.remove("hidden");
   const list = Array.isArray(items) ? items : [];
-  const share = list.length ? lotAsk / list.length : 0;
-  traySummary.textContent = list.length
-    ? `${list.length} watch(es) • lot ask split: ${formatMoney(share, currency)} per watch`
-    : "No watches found";
+  const count = list.length === 1 ? "1 watch" : `${list.length} watches`;
+  traySummary.textContent = lotAsk == null || !list.length
+    ? count : `${count} · Lot split equally at ${formatMoney(list[0].asking_price, currency)} each`;
   trayList.innerHTML = "";
   if (!list.length) {
     trayList.innerHTML = '<p class="empty-history">No watches found in this photo. Try a closer photo of the tray.</p>';
@@ -1178,24 +1035,25 @@ function renderTray(items, lotAsk, currency) {
     const row = document.createElement("button");
     row.type = "button";
     row.className = "tray-row";
-    const isRetake = item.verdict === "RETAKE" || item.estimated_net_profit_working === null;
+    const isRetake = item.verdict === "RETAKE";
     const rangeText = isRetake
-      ? "N/A"
+      ? "Unavailable"
       : `${formatMoney(item.resale_working_min, item.currency)} – ${formatMoney(item.resale_working_max, item.currency)}`;
     const netText = typeof item.estimated_net_profit_working === "number"
       ? formatMoney(item.estimated_net_profit_working, item.currency)
-      : "N/A";
-    const netClass = typeof item.estimated_net_profit_working === "number" && item.estimated_net_profit_working >= 0 ? "profit-positive" : "profit-negative";
+      : "—";
+    const netClass = profitStyle(item.estimated_net_profit_working);
     const verdict = safeVerdict(item.verdict);
     row.innerHTML = `
       <div class="tray-row-main">
         <strong>${escapeHtml(item.brand)} — ${escapeHtml(item.model)}</strong>
-        <span>${escapeHtml(String(item.confidence ?? "").toUpperCase())} confidence</span>
+        <span>${escapeHtml(pricingLabel(item))} · ${escapeHtml(String(item.confidence ?? ""))} ID confidence</span>
+        <span>${escapeHtml(item.visible_condition || "")}</span>
       </div>
       <div class="tray-row-nums">
         <span>Working ${escapeHtml(rangeText)}</span>
         <span class="${netClass}">Net ${escapeHtml(netText)}</span>
-        <span class="verdict-badge verdict-${verdict}" style="padding:3px 8px;font-size:0.72rem;">${escapeHtml(verdict.replace("_", " "))}</span>
+        <span class="verdict-badge verdict-${verdict}" style="padding:3px 8px;font-size:0.72rem;">${escapeHtml(verdictText(item))}</span>
       </div>
     `;
     row.addEventListener("click", () => {
@@ -1208,7 +1066,7 @@ function renderTray(items, lotAsk, currency) {
 
 /* ===== Track A: wide tray photo with tappable watch boxes ===== */
 // The server finds watch boxes with YOLOE-26. We draw one pill per box and
-// label it with the tray ask the user entered (never an invented price).
+// label the share of the lot price if the user provided one.
 // Tap a box: crop it with 15% padding and send the crop to POST /api/scan,
 // so it uses the same Gemini/comps/pricing/history path as any other scan.
 let trayPhotoState = null;
@@ -1226,7 +1084,7 @@ function closeTrayPhoto() {
 
 function trayPhotoSummary(ask, currency, count) {
   const noun = count === 1 ? "watch" : "watches";
-  return `${count} ${noun} detected • Tray ask ${formatMoney(ask, currency)}`;
+  return `${count} ${noun} detected` + (ask == null ? "" : ` · Total ${formatMoney(ask, currency)}`);
 }
 
 async function detectTrayPhoto({ imageBlob, fileName, askingPrice, currency }) {
@@ -1234,7 +1092,7 @@ async function detectTrayPhoto({ imageBlob, fileName, askingPrice, currency }) {
   // not installed, so the caller should use the old text tray list.
   const formData = new FormData();
   formData.append("dial_photo", imageBlob, fileName || "tray.jpg");
-  formData.append("default_ask", String(askingPrice));
+  if (askingPrice != null && askingPrice !== "") formData.append("default_ask", String(askingPrice));
   formData.append("currency", currency);
   let res;
   try {
@@ -1254,7 +1112,8 @@ function renderTrayPhoto(blob, fileName, ask, currency, data) {
   closeTrayPhoto();
   const watches = Array.isArray(data.watches) ? data.watches : [];
   const imageUrl = URL.createObjectURL(blob);
-  trayPhotoState = { blob, fileName, ask, currency, watches, imageUrl };
+  const share = watches.length && ask != null ? Number((ask / watches.length).toFixed(2)) : null;
+  trayPhotoState = { blob, fileName, ask, share, currency, watches, imageUrl };
   trayPhotoImg.src = imageUrl;
   trayPhotoTitle.textContent = "Market scan";
   trayPhotoCount.textContent = trayPhotoSummary(ask, currency, watches.length);
@@ -1273,11 +1132,11 @@ function renderTrayPhoto(blob, fileName, ask, currency, data) {
     pin.style.height = `${(box.y2 - box.y1) * 100}%`;
     pin.setAttribute(
       "aria-label",
-      `Scan watch ${box.index + 1} at Tray ask ${formatMoney(ask, currency)}`
+      `Scan watch ${box.index + 1}` + (share == null ? "" : ` at ${formatMoney(share, currency)}`)
     );
     const tag = document.createElement("span");
     tag.className = "tray-pin-tag";
-    tag.textContent = `Tray ask ${formatMoney(ask, currency)}`;
+    tag.textContent = share == null ? `#${box.index + 1}` : formatMoney(share, currency);
     pin.appendChild(tag);
     pin.addEventListener("click", () => scanTrayPin(box));
     trayPhotoPins.appendChild(pin);
@@ -1326,21 +1185,24 @@ async function scanTrayPin(box) {
   trayPhotoError.classList.add("hidden");
   trayPhotoCount.textContent = `Scanning watch ${box.index + 1}…`;
   try {
-    const crop = await cropTrayWatch(trayPhotoState.blob, box);
+    const selected = trayPhotoState;
+    const crop = await cropTrayWatch(selected.blob, box);
+    if (selected !== trayPhotoState) return;
     if (!crop) throw new Error("Could not crop the watch photo.");
     const outcome = await runScan({
       imageBlob: crop,
       fileName: `tray_watch_${box.index + 1}.jpg`,
-      askingPrice: String(trayPhotoState.ask),
-      currency: trayPhotoState.currency,
+      askingPrice: selected.share,
+      currency: selected.currency,
     });
+    if (selected !== trayPhotoState) return;
     if (outcome.queued) {
       showFormNotice("No signal. Scan saved on this phone. It will send when you are back online.");
     } else if (outcome.retake) {
       renderResult(outcome.retake);
       resultCard.scrollIntoView({ behavior: "smooth", block: "start" });
     } else {
-      renderResult(outcome.data);
+      openSavedScan(outcome.data);
       await loadHistory();
       resultCard.scrollIntoView({ behavior: "smooth", block: "start" });
     }
@@ -1364,9 +1226,11 @@ trayPhotoCloseBtn.addEventListener("click", closeTrayPhoto);
 
 function scanErrorMessage(status, detail) {
   // Step 9: friendly, clear messages for scan errors.
+  if (status === 401 && typeof detail === "string" && detail.includes("Gemini")) return detail;
   if (status === 401) return "Passcode is wrong or missing. Enter the shared passcode above and try again.";
   if (status === 413) return "Photo is too large. Use a smaller photo (max 15 MB).";
   if (status === 429) return "Scan service is busy right now (rate limit). Wait a minute and try again.";
+  if (status === 503 && typeof detail === "string" && detail.includes("GEMINI_API_KEY")) return "Gemini is not configured. Add its API key on the server and restart.";
   if (status === 503) return "Scan service is busy or not set up. Check the server and try again.";
   if (status === 504) return "Scan took too long. Try again with a closer, sharper photo.";
   if (status === 400) return detail || "The photo or price was not accepted. Check them and try again.";
@@ -1388,7 +1252,10 @@ function getPasscode() {
 function showPasscodeBar(show) {
   passcodeBar.classList.toggle("hidden", !show);
   // preventScroll keeps the top bar visible on a phone when the bar opens.
-  if (show && !getPasscode()) passcodeInput.focus({ preventScroll: true });
+  if (show) {
+    if (historyDrawer.classList.contains("open")) closeDrawer();
+    passcodeInput.focus({ preventScroll: true });
+  }
 }
 
 function apiFetch(url, options) {
@@ -1398,12 +1265,18 @@ function apiFetch(url, options) {
   const passcode = getPasscode();
   if (passcode) headers["X-App-Passcode"] = passcode;
   opts.headers = headers;
-  return fetch(url, opts).then((res) => {
-    if (res.status === 401) showPasscodeBar(true);
+  return fetch(url, opts).then(async (res) => {
+    if (res.status === 401) {
+      const body = await res.clone().json().catch(() => ({}));
+      if (body.detail === "Passcode required.") showPasscodeBar(true);
+    }
     return res;
   });
 }
 
+passcodeInput.addEventListener("keydown", (event) => {
+  if (event.key === "Enter") passcodeSaveBtn.click();
+});
 passcodeSaveBtn.addEventListener("click", () => {
   try {
     localStorage.setItem(PASSCODE_KEY, passcodeInput.value.trim());
@@ -1412,8 +1285,7 @@ passcodeSaveBtn.addEventListener("click", () => {
   }
   showPasscodeBar(false);
   passcodeInput.value = "";
-  loadHealth();
-  loadHistory();
+  Promise.all([loadHealth(), loadHistory()]).then(showLinkedView);
 });
 
 async function queueScan({ imageBlob, casebackBlob, askingPrice, currency }) {
@@ -1421,7 +1293,7 @@ async function queueScan({ imageBlob, casebackBlob, askingPrice, currency }) {
   const casebackImage = casebackBlob ? await shrinkImageToDataUrl(casebackBlob) : null;
   const queue = loadQueue();
   queue.push({
-    askingPrice: String(askingPrice),
+    askingPrice,
     currency,
     image,
     casebackImage,
@@ -1490,7 +1362,7 @@ async function flushQueue() {
           currency: item.currency,
         });
       } catch (err) {
-        if (typeof err.status === "number" && err.status >= 400 && err.status < 500) {
+        if ([400, 413, 422].includes(err.status)) {
           // Bad image or price: this item will never work, so drop it.
           queueProblem = `One queued scan could not be sent (${err.message}) and was removed.`;
         } else {
@@ -1507,7 +1379,7 @@ async function flushQueue() {
     queueFlushing = false;
     updateOfflineBanner();
   }
-  if (latestResult) {
+  if (latestResult && !location.hash) {
     renderResult(latestResult);
   }
   if (queueProblem) showFormNotice(queueProblem);
@@ -1537,14 +1409,14 @@ function updateOfflineBanner() {
 }
 
 function restoreOfflineState() {
-  // Show cached history and the last result before any network call.
+  // Restore stored scans locally only when the browser is offline.
   const cachedHistory = readStore(HISTORY_KEY, null);
-  if (Array.isArray(cachedHistory)) {
+  if (!navigator.onLine && Array.isArray(cachedHistory)) {
     state.scans = cachedHistory;
     renderHistory();
   }
   const cachedLastScan = readStore(LAST_SCAN_KEY, null);
-  if (cachedLastScan && typeof cachedLastScan === "object") {
+  if (!location.hash && !navigator.onLine && cachedLastScan && typeof cachedLastScan === "object") {
     renderResult(cachedLastScan);
   }
   updateOfflineBanner();
@@ -1564,6 +1436,7 @@ window.addEventListener("offline", updateOfflineBanner);
 
 wirePreview(dialInput, dialPreview, dialPlaceholder);
 wirePreview(casebackInput, casebackPreview, casebackPlaceholder);
+chooseMode("single");
+setCurrency(state.currency);
 restoreOfflineState();
-loadHealth();
-loadHistory();
+Promise.all([loadHealth(), loadHistory()]).then(showLinkedView);

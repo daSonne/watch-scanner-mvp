@@ -3,7 +3,7 @@ FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     SCAN_MODE=mock \
-    DEFAULT_CURRENCY=INR
+    DEFAULT_CURRENCY=SAR
 
 WORKDIR /app
 
@@ -19,6 +19,7 @@ RUN pip install --no-cache-dir --upgrade pip \
 
 COPY --chown=10001:10001 backend ./backend
 COPY --chown=10001:10001 frontend ./frontend
+COPY --chown=10001:10001 sample_clips/tray_watches_red.mp4 ./sample_clips/tray_watches_red.mp4
 COPY --chown=10001:10001 data/comps.json ./data/comps.json
 COPY --chown=10001:10001 LICENSE README.md ./
 

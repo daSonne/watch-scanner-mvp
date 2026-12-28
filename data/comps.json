@@ -1,5 +1,6 @@
 [
   {
+    "is_demo": true,
     "match": ["ruhla", "gdr"],
     "title": "DEMO Ruhla Chronograph 1970s GDR — replace this row with a real sold listing",
     "price_usd": 185.0,
@@ -8,6 +9,7 @@
     "url": ""
   },
   {
+    "is_demo": true,
     "match": ["ruhla", "gdr"],
     "title": "DEMO Ruhla Chronograph 1970s GDR — replace this row with a real sold listing",
     "price_usd": 235.0,

@@ -1,349 +1,202 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Watch Scanner MVP</title>
-  <link rel="stylesheet" href="style.css" />
-</head>
-<body>
-  <div class="app-shell">
-    <header class="topbar">
-      <div class="brand-wrap">
-        <span class="brand-dot" aria-hidden="true"></span>
-        <div>
-          <h1>Watch Scanner</h1>
-          <p class="subtitle">Flea-market snap &amp; profit check</p>
-        </div>
-      </div>
-      <div class="topbar-actions">
-        <span id="modePill" class="pill pill-mock hidden">MOCK MODE</span>
-        <button id="openCameraBtn" type="button" class="btn-ghost btn-camera">◉ Live Scan</button>
-        <button id="openHistoryBtn" type="button" class="btn-ghost">
-          History <span id="historyCount" class="count-badge">0</span>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#0b1012" />
+    <title>Luqta · Watch scanner</title>
+    <link rel="stylesheet" href="live.css" />
+    <link rel="icon" href="mark.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <svg class="icons" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <symbol id="i-camera" viewBox="0 0 24 24">
+        <path d="M4 6h3l2-3h6l2 3h3a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Z" />
+        <circle cx="12" cy="13" r="4" />
+      </symbol>
+      <symbol id="i-photo" viewBox="0 0 24 24">
+        <rect x="3" y="3" width="18" height="18" rx="4" />
+        <circle cx="9" cy="9" r="1.6" />
+        <path d="m3 18 5-4 3 2 5-5 5 5" />
+      </symbol>
+      <symbol id="i-history" viewBox="0 0 24 24">
+        <path d="M3 4v5h5M3.5 9a9 9 0 1 1 1.3 8M12 7v5l3.5 2" />
+      </symbol>
+      <symbol id="i-menu" viewBox="0 0 24 24">
+        <path d="M3 7h4m4 0h10M3 17h10m4 0h4" />
+        <circle cx="9" cy="7" r="2.3" />
+        <circle cx="15" cy="17" r="2.3" />
+      </symbol>
+      <symbol id="i-focus" viewBox="0 0 24 24">
+        <path d="M3 9V5q0-2 2-2h4m6 0h4q2 0 2 2v4m0 6v4q0 2-2 2h-4m-6 0H5q-2 0-2-2v-4" />
+        <circle cx="12" cy="12" r="4" />
+      </symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18" /></symbol>
+      <symbol id="i-swap" viewBox="0 0 24 24"><path d="M5 7h15l-4-4M19 17H4l4 4" /></symbol>
+      <symbol id="i-clip" viewBox="0 0 24 24">
+        <rect x="2" y="4" width="20" height="16" rx="4" />
+        <path d="m10 9 5 3-5 3Z" />
+      </symbol>
+      <symbol id="i-up" viewBox="0 0 24 24"><path d="M6 18 18 6M6 6h12v12" /></symbol>
+    </svg>
+    <header>
+      <div class="brand"><img alt="" src="mark.svg" />LUQTA</div>
+      <button id="mode" class="mode" aria-haspopup="dialog">•••</button>
+      <nav>
+        <button id="language" class="soft" lang="ar">عربي</button>
+        <a class="soft" href="studio.html#history" data-label="history"
+          ><svg><use href="#i-history" /></svg><span data-i="history"></span
+        ></a>
+        <button class="soft" id="options" data-label="settings" aria-haspopup="dialog">
+          <svg><use href="#i-menu" /></svg>
         </button>
-      </div>
+      </nav>
     </header>
-
-    <!-- Offline / saved-scan banner -->
-    <div id="offlineBanner" class="offline-banner hidden" role="status">
-      <span id="offlineBannerText"></span>
-      <button id="flushQueueBtn" type="button" class="btn-ghost">Send now</button>
-    </div>
-
-    <!-- Shared passcode bar (shown only when the server asks for a passcode) -->
-    <div id="passcodeBar" class="passcode-bar hidden">
-      <span>This app needs the shared passcode.</span>
-      <input id="passcodeInput" type="password" placeholder="Passcode" autocomplete="current-password" />
-      <button id="passcodeSaveBtn" type="button" class="btn-ghost">Save</button>
-    </div>
-
-    <main class="main-grid">
-      <!-- Input Panel -->
-      <section class="glass-card input-card" aria-label="Scan input">
-        <form id="scanForm">
-          <div class="mode-row">
-            <div class="segmented" role="group" aria-label="Scan mode">
-              <button type="button" class="seg-btn mode-btn active" data-mode="single">One watch</button>
-              <button type="button" class="seg-btn mode-btn" data-mode="tray">Tray list</button>
-            </div>
-          </div>
-          <div class="upload-row">
-            <label class="dropzone" id="dialDropzone" for="dialInput">
-              <input id="dialInput" name="dial_photo" type="file" accept="image/*" capture="environment" required />
-              <img id="dialPreview" class="preview-img hidden" alt="Dial preview" />
-              <div id="dialPlaceholder" class="dropzone-placeholder">
-                <span class="dropzone-icon">⌚</span>
-                <strong>Front Dial Photo</strong>
-                <span>Tap to snap or upload</span>
-              </div>
-            </label>
-
-            <label class="dropzone dropzone-optional" id="casebackDropzone" for="casebackInput">
-              <input id="casebackInput" name="caseback_photo" type="file" accept="image/*" capture="environment" />
-              <img id="casebackPreview" class="preview-img hidden" alt="Caseback preview" />
-              <div id="casebackPlaceholder" class="dropzone-placeholder">
-                <span class="dropzone-icon">🔍</span>
-                <strong>Case Back</strong>
-                <span>Optional</span>
-              </div>
-            </label>
-          </div>
-
-          <div class="price-row">
-            <div class="field-group">
-              <label for="askingPrice">Seller Asking Price</label>
-              <div class="price-input-wrap">
-                <span id="currencyPrefix" class="currency-prefix">₹</span>
-                <input
-                  id="askingPrice"
-                  name="asking_price"
-                  type="number"
-                  min="0"
-                  step="any"
-                  placeholder="4500"
-                  required
-                />
-              </div>
-            </div>
-
-            <div class="field-group currency-toggle-group">
-              <label>Currency</label>
-              <div class="segmented" role="group" aria-label="Currency toggle">
-                <button type="button" class="seg-btn active" data-currency="INR">₹ INR</button>
-                <button type="button" class="seg-btn" data-currency="USD">$ USD</button>
-              </div>
-            </div>
-          </div>
-
-          <button id="scanBtn" type="submit" class="btn-primary">
-            <span id="scanSpinner" class="spinner hidden" aria-hidden="true"></span>
-            <span id="scanBtnText">Scan Watch &amp; Check Margin</span>
+    <main>
+      <section id="stage" aria-label="Viewfinder">
+        <div id="frame">
+          <video muted playsinline id="video" preload="auto"></video>
+          <img id="photo" hidden alt="" />
+          <canvas id="overlay" tabindex="0" data-label="frame"></canvas>
+          <div id="tag" hidden></div>
+          <div id="priceTag" hidden></div>
+          <div id="evidence" hidden><img id="savedView" alt="" /><span data-i="saved"></span></div>
+          <span id="tracking" hidden></span>
+        </div>
+        <div class="tools">
+          <button id="source" class="glass">
+            <svg><use href="#i-clip" /></svg><span id="sourceLabel"></span>
           </button>
-          <p id="formError" class="error-banner hidden" role="alert"></p>
-          <p id="formNotice" class="notice-banner hidden" role="status"></p>
-        </form>
-      </section>
-
-      <!-- Tray List (step 6): one row per watch, pick one for the full card -->
-      <section id="trayCard" class="glass-card tray-card hidden" aria-live="polite">
-        <div class="tray-header">
-          <h3>Tray List</h3>
-          <span id="traySummary" class="tray-summary"></span>
+          <button id="camera" class="glass">
+            <svg><use href="#i-camera" /></svg><span data-i="openCamera"></span>
+          </button>
         </div>
-        <div id="trayList" class="tray-list"></div>
-      </section>
-
-      <!-- Track A: wide tray photo with tappable watch boxes -->
-      <section id="trayPhotoCard" class="glass-card tray-photo-card hidden" aria-label="Tray photo scan">
-        <div class="tray-photo-top">
-          <span class="tray-photo-dot" aria-hidden="true"></span>
-          <span id="trayPhotoTitle" class="tray-photo-title">Market scan</span>
-          <span id="trayPhotoCount" class="tray-photo-count"></span>
-          <button id="trayPhotoCloseBtn" type="button" class="btn-ghost" aria-label="Close tray view">✕</button>
+        <div id="stageMessage" hidden></div>
+        <div id="liveReadout" class="glass" hidden>
+          <div><strong id="readName" dir="auto"></strong><span id="readBasis"></span></div>
+          <div class="figures">
+            <div><small data-i="ask"></small><b id="rAsk" dir="ltr"></b></div>
+            <div><small data-i="resale"></small><b id="rRange" dir="ltr"></b></div>
+            <div><small data-i="net"></small><b id="rProfit" dir="ltr"></b></div>
+          </div>
         </div>
-        <div id="trayPhotoStage" class="tray-photo-stage">
-          <img id="trayPhotoImg" class="tray-photo-img" alt="Tray photo with watch boxes" />
-          <div id="trayPhotoPins" class="tray-photo-pins"></div>
-        </div>
-        <p class="tray-photo-hint">Tap a watch box to scan it. Each watch uses the tray ask you entered.</p>
-        <p id="trayPhotoError" class="error-banner hidden" role="alert"></p>
       </section>
-
-      <!-- Result Scan Card -->
-      <section id="resultCard" class="glass-card result-card hidden" aria-live="polite">
-        <div class="result-header">
-          <div>
-            <div class="meta-pills">
-              <span id="resultMockPill" class="pill pill-mock hidden">MOCK MODE</span>
-              <span id="confidencePill" class="pill pill-neutral">MEDIUM CONFIDENCE</span>
+      <aside>
+        <section class="dock">
+          <div class="heading">
+            <div>
+              <p id="phase" class="eyebrow"></p>
+              <h1 id="hint" aria-live="polite"></h1>
             </div>
-            <h2 id="watchTitle">—</h2>
-            <p id="watchEra" class="era-text">—</p>
-            <p id="movementHint" class="movement-text hidden"></p>
+            <button class="soft" id="reset" hidden data-label="reset">
+              <svg><use href="#i-close" /></svg>
+            </button>
           </div>
-          <div id="verdictBadge" class="verdict-badge">—</div>
-        </div>
-
-        <!-- Reel-style deal headline: seller ask vs AI working resale -->
-        <div id="dealHeadline" class="deal-headline hidden">
-          <div>
-            <span>Seller asks</span>
-            <strong id="dealAsk">—</strong>
+          <p id="error" role="alert" hidden></p>
+          <div class="read" id="review" hidden>
+            <button class="thumb" id="redo">
+              <img id="dialThumb" alt="" /><span data-i="retake"></span>
+            </button>
+            <button class="thumb" id="extra">
+              <img id="backThumb" hidden alt="" /><span id="extraLabel"></span>
+            </button>
           </div>
-          <div class="deal-arrow" aria-hidden="true">→</div>
-          <div>
-            <span>Est. resale (working)</span>
-            <strong id="dealResale">—</strong>
+          <div id="pricing">
+            <label for="ask" data-i="price"></label>
+            <input
+              id="ask"
+              type="number"
+              min="0"
+              max="100000000"
+              step="any"
+              inputmode="decimal"
+              autocomplete="off"
+              dir="ltr"
+            />
+            <select id="currency" data-label="currency">
+              <option>SAR</option>
+              <option>USD</option>
+              <option>INR</option>
+            </select>
           </div>
-        </div>
-
-        <!-- Resale Range Bars -->
-        <div class="section-block">
-          <h3>Resale Market Range</h3>
-          <div class="range-bars">
-            <div class="range-item">
-              <div class="range-labels">
-                <span>Working Condition</span>
-                <strong id="workingRangeText">—</strong>
-              </div>
-              <div class="bar-track">
-                <div id="workingBar" class="bar-fill bar-working"></div>
-              </div>
-            </div>
-            <div class="range-item">
-              <div class="range-labels">
-                <span>Parts / Non-Working</span>
-                <strong id="partsRangeText">—</strong>
-              </div>
-              <div class="bar-track">
-                <div id="partsBar" class="bar-fill bar-parts"></div>
-              </div>
+          <div id="snapRow">
+            <button class="icontext" id="import">
+              <svg><use href="#i-photo" /></svg><span data-i="import"></span>
+            </button>
+            <input id="file" type="file" accept="image/*,video/*" hidden />
+            <button id="shutter" data-label="capture"><span></span></button>
+            <button class="icontext" id="focus">
+              <svg><use href="#i-focus" /></svg><span id="focusLabel"></span>
+            </button>
+          </div>
+          <div id="confirm" hidden>
+            <button class="primary" id="analyze"></button>
+            <p id="privacy"></p>
+          </div>
+          <div id="output" hidden>
+            <p id="wear" dir="auto"></p>
+            <div class="pair">
+              <button class="primary" id="details" data-i="details"></button
+              ><button class="soft" id="next" data-i="next"></button>
             </div>
           </div>
-          <div class="comps-footer">
-            <span id="compsSource" class="comps-source">—</span>
-            <a id="ebayLink" class="ebay-link" href="#" target="_blank" rel="noopener noreferrer">
-              Open eBay Sold Listings ↗
-            </a>
+          <button id="skip" class="textlink" data-i="skip" hidden></button>
+          <div class="desktopInfo">
+            <p id="tip"></p>
+            <a href="studio.html" data-i="studio"></a><svg><use href="#i-up" /></svg>
           </div>
-        </div>
-
-        <!-- Sold comps (step 2) -->
-        <div id="compsBlock" class="section-block hidden">
-          <h3>Recently Sold Comps</h3>
-          <ul id="compsList" class="comps-list"></ul>
-        </div>
-
-        <!-- Profit Breakdown -->
-        <div class="section-block profit-grid">
-          <div class="profit-box walk-away-box">
-            <span class="profit-label">Walk-Away Price (max offer)</span>
-            <strong id="walkAwayPrice" class="profit-value">—</strong>
-            <span id="walkAwaySub" class="profit-sub">Highest offer that keeps the target margin</span>
-          </div>
-          <div class="profit-box">
-            <span class="profit-label">Est. Net Profit (Working)</span>
-            <strong id="netProfitWorking" class="profit-value">—</strong>
-            <span class="profit-sub">Low-end working minus ask, fees &amp; repair</span>
-          </div>
-          <div class="profit-box">
-            <span class="profit-label">Worst-Case (Parts Only)</span>
-            <strong id="netProfitParts" class="profit-value">—</strong>
-            <span class="profit-sub">Low-end parts minus ask &amp; fees</span>
-          </div>
-        </div>
-
-        <div class="breakdown-strip" id="breakdownStrip"></div>
-        <p id="uncertaintyNote" class="uncertainty-note hidden"></p>
-
-        <div id="copySummary" class="hidden">
-          <button type="button" id="copySummaryBtn" class="btn-ghost">Copy summary</button>
-          <span id="copyStatus" role="status"></span>
-        </div>
-
-        <!-- Red Flags -->
-        <div class="section-block">
-          <h3>Watch-Specific Red Flags</h3>
-          <ul id="redFlagsList" class="flag-list"></ul>
-        </div>
-
-        <!-- Inspection Checklist -->
-        <div class="section-block">
-          <div class="checklist-header">
-            <h3>Physical Inspection Checklist</h3>
-            <span id="checklistProgress" class="checklist-progress">0/0 checked</span>
-          </div>
-          <ul id="checklistList" class="checklist"></ul>
-        </div>
-        <a id="reportWrongResult" href="https://github.com/Abhaii11/watch-scanner-mvp/issues/new?template=bug_report.yml"
-          target="_blank" rel="noopener noreferrer" class="btn-link hidden">Report a wrong result</a>
-      </section>
+        </section>
+      </aside>
     </main>
-  </div>
-
-  <!-- Recent Scans Drawer -->
-  <div id="drawerBackdrop" class="drawer-backdrop hidden"></div>
-  <aside id="historyDrawer" class="history-drawer" aria-label="Recent scans">
-    <div class="drawer-header">
-      <h2>Recent Scans</h2>
-      <button id="closeHistoryBtn" type="button" class="btn-ghost">✕</button>
-    </div>
-    <button id="exportHistoryBtn" type="button" class="btn-ghost" hidden>Export CSV</button>
-    <div id="tripSummary" class="trip-summary hidden"></div>
-    <div id="historyList" class="history-list">
-      <p class="empty-history">No scans saved yet.</p>
-    </div>
-  </aside>
-
-  <!-- Live Camera HUD (Phase 4) -->
-  <div id="cameraHud" class="camera-hud hidden" role="dialog" aria-modal="true" aria-label="Live camera scan">
-    <video id="hudVideo" class="hud-video" playsinline muted autoplay></video>
-    <img id="hudSnapshot" class="hud-video hud-snapshot hidden" alt="Captured watch frame" />
-
-    <!-- Top market-scan bar -->
-    <div class="hud-topbar">
-      <span id="hudLiveDot" class="hud-live-dot" aria-hidden="true"></span>
-      <span id="hudStatus" class="hud-status">LIVE CAMERA</span>
-      <button id="closeHudBtn" type="button" class="hud-close" aria-label="Close live camera">✕</button>
-    </div>
-
-    <!-- Scanning reticle -->
-    <div id="hudReticle" class="hud-reticle" aria-hidden="true">
-      <span class="reticle-corner tl"></span>
-      <span class="reticle-corner tr"></span>
-      <span class="reticle-corner bl"></span>
-      <span class="reticle-corner br"></span>
-      <span class="reticle-scanline"></span>
-
-      <!-- Reel-style market scan overlay: tags around the locked watch box -->
-      <div id="hudOverlay" class="hud-overlay hidden" aria-hidden="true">
-        <div class="hud-tag hud-tag-name">
-          <strong id="hudOverlayName"></strong>
-          <span id="hudOverlayEra"></span>
-        </div>
-        <div class="hud-tag hud-tag-value">
-          <span>Est. resale</span>
-          <strong id="hudOverlayValue"></strong>
-        </div>
-        <div class="hud-tag hud-tag-gain">
-          <span>Est. net profit</span>
-          <strong id="hudOverlayGain"></strong>
-          <span class="hud-tag-sub">You pay <b id="hudOverlayAsk"></b></span>
-        </div>
-      </div>
-    </div>
-
-    <!-- Bottom sheet: ask price + shutter OR scan result -->
-    <div class="hud-bottom">
-      <p id="hudHint" class="hud-hint">Point at one watch dial, enter the seller's price, then tap the shutter.</p>
-      <p id="hudError" class="error-banner hidden" role="alert"></p>
-
-      <div id="hudControls" class="hud-controls">
-        <div class="hud-ask">
-          <span id="hudCurrencyPrefix" class="currency-prefix">₹</span>
-          <input id="hudAskingPrice" type="number" min="0" step="any" inputmode="decimal" placeholder="Asking price" aria-label="Seller asking price" />
-        </div>
-        <div class="segmented" role="group" aria-label="HUD currency toggle">
-          <button type="button" class="seg-btn active" data-currency="INR">₹</button>
-          <button type="button" class="seg-btn" data-currency="USD">$</button>
-        </div>
-        <button id="hudShutter" type="button" class="hud-shutter" aria-label="Scan this watch">
-          <span class="hud-shutter-ring"></span>
+    <dialog id="settings">
+      <div class="heading">
+        <h2 data-i="settings"></h2>
+        <button class="soft" data-close data-label="close">
+          <svg><use href="#i-close" /></svg>
         </button>
       </div>
-
-      <div id="hudResult" class="hud-result hidden" aria-live="polite">
-        <div class="hud-result-head">
-          <div>
-            <h3 id="hudTitle">—</h3>
-            <span id="hudConfidence" class="hud-confidence">—</span>
-          </div>
-          <span id="hudVerdict" class="verdict-badge">—</span>
-        </div>
-        <div class="hud-metrics">
-          <div>
-            <span>Working range</span>
-            <strong id="hudWorkingRange">—</strong>
-          </div>
-          <div>
-            <span>Net profit (working)</span>
-            <strong id="hudNetProfit">—</strong>
-          </div>
-          <div class="hud-walk-away">
-            <span>Walk-away price</span>
-            <strong id="hudWalkAway">—</strong>
-          </div>
-        </div>
-        <p id="hudNote" class="hud-note hidden"></p>
-        <div class="hud-result-actions">
-          <button id="hudRescanBtn" type="button" class="btn-ghost">Scan again</button>
-          <button id="hudFullCardBtn" type="button" class="btn-primary">Open full card</button>
-        </div>
+      <p id="config"></p>
+      <div id="auth" hidden>
+        <label for="code" data-i="passcode"></label
+        ><input id="code" type="password" autocomplete="current-password" /><button
+          class="primary"
+          id="unlock"
+          data-i="save"
+        ></button>
       </div>
-    </div>
-  </div>
-
-  <script src="app.js"></script>
-</body>
+      <label class="option"
+        ><span data-i="auto"></span><input id="suggest" type="checkbox" checked
+      /></label>
+      <button id="replay" class="option">
+        <span data-i="sample"></span><svg><use href="#i-clip" /></svg>
+      </button>
+      <a href="studio.html" class="option"
+        ><span data-i="studio"></span><svg><use href="#i-up" /></svg
+      ></a>
+      <p id="help"></p>
+      <p class="credit">
+        <a
+          href="https://www.pexels.com/video/vintage-watch-collection-display-on-a-red-background-41044293/"
+          target="_blank"
+          rel="noopener noreferrer"
+          >Sample video · Ninety Seven Years / Pexels</a
+        >
+      </p>
+    </dialog>
+    <dialog id="report">
+      <div class="heading">
+        <h2 data-i="details"></h2>
+        <button class="soft" data-close data-label="close">
+          <svg><use href="#i-close" /></svg>
+        </button>
+      </div>
+      <div id="reportBody"></div>
+      <a class="primary" id="full" data-i="openFull"></a>
+    </dialog>
+    <script src="tracker.js"></script>
+    <script src="dials.js"></script>
+    <script src="strings.js"></script>
+    <script src="viewfinder.js"></script>
+    <script src="live.js"></script>
+  </body>
 </html>

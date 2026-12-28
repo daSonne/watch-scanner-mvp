@@ -4,7 +4,8 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 ConfidenceLevel = Literal["low", "medium", "high"]
-CurrencyCode = Literal["USD", "INR"]
+CurrencyCode = Literal["USD", "INR", "SAR"]
+PricingBasis = Literal["demo", "ai_estimate", "saved_sales", "unavailable"]
 VerdictType = Literal["BUY", "CHECK_FIRST", "PASS", "RETAKE"]
 
 
@@ -15,12 +16,13 @@ class WatchVisionPayload(BaseModel):
     model: str
     era: str
     movement_hint: str
+    visible_condition: str | None = None
     is_single_watch: bool = True
     confidence: ConfidenceLevel
-    resale_working_min_usd: float = Field(ge=0)
-    resale_working_max_usd: float = Field(ge=0)
-    resale_parts_min_usd: float = Field(ge=0)
-    resale_parts_max_usd: float = Field(ge=0)
+    resale_working_min_usd: float = Field(ge=0, allow_inf_nan=False)
+    resale_working_max_usd: float = Field(ge=0, allow_inf_nan=False)
+    resale_parts_min_usd: float = Field(ge=0, allow_inf_nan=False)
+    resale_parts_max_usd: float = Field(ge=0, allow_inf_nan=False)
     ebay_query: str
     red_flags: list[str]
     inspection_checklist: list[str]
@@ -34,10 +36,10 @@ class WatchTrayPayload(BaseModel):
 
 
 class SoldComp(BaseModel):
-    """One real sold listing saved in data/comps.json."""
+    """One saved sale record. Demo samples are used only in mock mode."""
 
     title: str
-    price_usd: float = Field(ge=0)
+    price_usd: float = Field(ge=0, allow_inf_nan=False)
     sold_date: str
     source: str
     url: str = ""
@@ -50,16 +52,17 @@ class ScanIdentification(BaseModel):
     model: str
     era: str
     confidence: ConfidenceLevel
-    resale_working_min_usd: float = Field(ge=0)
-    resale_working_max_usd: float = Field(ge=0)
-    resale_parts_min_usd: float = Field(ge=0)
-    resale_parts_max_usd: float = Field(ge=0)
+    resale_working_min_usd: float = Field(ge=0, allow_inf_nan=False)
+    resale_working_max_usd: float = Field(ge=0, allow_inf_nan=False)
+    resale_parts_min_usd: float = Field(ge=0, allow_inf_nan=False)
+    resale_parts_max_usd: float = Field(ge=0, allow_inf_nan=False)
     red_flags: list[str]
     inspection_checklist: list[str]
     comps_source: str
     ebay_query: str
     is_mock: bool
     is_single_watch: bool = True
+    visible_condition: str | None = None
     movement_hint: str | None = None
     uncertainty_note: str | None = None
     model_used: str | None = None
@@ -80,7 +83,10 @@ class ScanResult(BaseModel):
     resale_parts_min: float
     resale_parts_max: float
     currency: CurrencyCode
-    asking_price: float
+    asking_price: float | None = None
+    usd_to_currency: float | None = None
+    pricing_basis: PricingBasis = "unavailable"
+    authenticity: Literal["unverified"] = "unverified"
     marketplace_fee_pct: float
     fixed_order_fee_usd: float = 0.0
     marketplace_fee_amount: float
@@ -97,6 +103,7 @@ class ScanResult(BaseModel):
     ebay_query: str
     is_mock: bool
     is_single_watch: bool = True
+    visible_condition: str | None = None
     movement_hint: str | None = None
     uncertainty_note: str | None = None
     model_used: str | None = None
@@ -141,7 +148,7 @@ class TrayDetectResponse(BaseModel):
 
     image_width: int
     image_height: int
-    default_ask: float
+    default_ask: float | None = None
     currency: CurrencyCode
     high_density: bool = False
     watches: list[TrayBox] = Field(default_factory=list)
@@ -150,5 +157,5 @@ class TrayDetectResponse(BaseModel):
 class ScanUpdate(BaseModel):
     """Editable deal fields for a saved scan (step 7)."""
 
-    bought_price: float | None = Field(default=None, ge=0)
-    sold_price: float | None = Field(default=None, ge=0)
+    bought_price: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    sold_price: float | None = Field(default=None, ge=0, allow_inf_nan=False)

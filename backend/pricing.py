@@ -11,7 +11,8 @@ class ProfitBreakdown:
     """Computed profit figures and verdict in the target currency."""
 
     currency: CurrencyCode
-    asking_price: float
+    asking_price: float | None
+    usd_to_currency: float
     resale_working_min: float
     resale_working_max: float
     resale_parts_min: float
@@ -47,18 +48,26 @@ def get_target_margin_pct() -> float:
 
 
 def _round_down(amount: float, currency: CurrencyCode) -> float:
-    """Round a price down: whole rupees for INR, whole cents for USD."""
-    if currency == "USD":
+    """Round down to whole rupees, cents, or halalas."""
+    if currency in {"USD", "SAR"}:
         # Round to 6 decimals first so values like 76.35 do not floor to 76.34.
         return max(0.0, math.floor(round(amount * 100, 6)) / 100)
     return max(0.0, float(math.floor(round(amount, 6))))
 
 
+def _currency_rate(currency: CurrencyCode, usd_to_inr: float) -> float:
+    """Units of the selected currency per USD. These are configured rates."""
+    if currency == "USD":
+        return 1.0
+    rate = float(os.getenv("USD_TO_SAR", "3.75")) if currency == "SAR" else usd_to_inr
+    if not math.isfinite(rate) or rate <= 0:
+        raise ValueError(f"Invalid USD_TO_{currency} conversion rate.")
+    return rate
+
+
 def convert_usd(amount_usd: float, currency: CurrencyCode, usd_to_inr: float) -> float:
     """Convert a USD amount into the target currency with clean rounding."""
-    if currency == "USD":
-        return round(amount_usd, 2)
-    return round(amount_usd * usd_to_inr, 0)
+    return round(amount_usd * _currency_rate(currency, usd_to_inr), 0 if currency == "INR" else 2)
 
 
 def _tiered_fixed_fee_usd(sale_usd: float, configured_fee_usd: float) -> float:
@@ -72,7 +81,7 @@ def _tiered_fixed_fee_usd(sale_usd: float, configured_fee_usd: float) -> float:
 
 def calculate_profit_and_verdict(
     *,
-    asking_price: float,
+    asking_price: float | None,
     currency: CurrencyCode,
     resale_working_min_usd: float,
     resale_working_max_usd: float,
@@ -99,10 +108,16 @@ def calculate_profit_and_verdict(
     parts_max = convert_usd(resale_parts_max_usd, currency, usd_to_inr)
     repair_buffer = repair_buffer_inr if currency == "INR" else repair_buffer_usd
 
+    if currency == "SAR":
+        repair_buffer = float(os.getenv("REPAIR_BUFFER_SAR", "93.75"))
+    fx_rate = _currency_rate(currency, usd_to_inr)
+    asking_price = round(asking_price, 2) if asking_price is not None else None
+
     if not is_single_watch or resale_working_max_usd <= 0:
         return ProfitBreakdown(
             currency=currency,
-            asking_price=round(asking_price, 2),
+            asking_price=asking_price,
+            usd_to_currency=fx_rate,
             resale_working_min=working_min,
             resale_working_max=working_max,
             resale_parts_min=parts_min,
@@ -129,8 +144,12 @@ def calculate_profit_and_verdict(
     marketplace_fee_working = round(working_min * fee_rate + working_fixed_local, 2)
     marketplace_fee_parts = round(parts_min * fee_rate + parts_fixed_local, 2) if parts_min > 0 else 0.0
 
-    net_working = round(working_min - asking_price - marketplace_fee_working - repair_buffer, 2)
-    net_parts = round(parts_min - asking_price - marketplace_fee_parts, 2) if parts_min > 0 else round(-asking_price, 2)
+    # An omitted price is different from acquiring a watch for free.
+    net_working = net_parts = None
+    if asking_price is not None:
+        net_working = round(working_min - asking_price - marketplace_fee_working - repair_buffer, 2)
+        if parts_min > 0:
+            net_parts = round(parts_min - asking_price - marketplace_fee_parts, 2)
 
     # Walk-away price = highest offer that keeps the target profit margin.
     # Based on the LOW working resale, the same fee as the working profit, and
@@ -139,16 +158,19 @@ def calculate_profit_and_verdict(
     raw_walk_away = working_min - marketplace_fee_working - repair_buffer - target_margin_amount
     walk_away_price = _round_down(raw_walk_away, currency)
 
-    if net_working <= 0:
-        verdict: VerdictType = "PASS"
-    elif net_parts >= 0 and confidence != "low":
+    if net_working is None:
+        verdict: VerdictType = "CHECK_FIRST"
+    elif net_working <= 0:
+        verdict = "PASS"
+    elif net_parts is not None and net_parts >= 0 and confidence != "low":
         verdict = "BUY"
     else:
         verdict = "CHECK_FIRST"
 
     return ProfitBreakdown(
         currency=currency,
-        asking_price=round(asking_price, 2),
+        asking_price=asking_price,
+        usd_to_currency=fx_rate,
         resale_working_min=working_min,
         resale_working_max=working_max,
         resale_parts_min=parts_min,
